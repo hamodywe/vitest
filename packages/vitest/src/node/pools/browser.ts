@@ -17,6 +17,29 @@ import { detectCodeBlock } from '../../utils/test-helpers'
 
 const debug = createDebugger('vitest:browser:pool')
 
+/**
+ * How many browsers a project may drive at once.
+ *
+ * `maxWorkers` given on the CLI lands in the root config rather than in any
+ * project's, so a project has to fall back to it - the same order
+ * `resolveMaxWorkers` applies for every other pool (see ../pool.ts). Reading
+ * only the project's own value made `--maxWorkers` do nothing in browser mode
+ * while `maxWorkers` in the project config worked.
+ */
+export function getThreadsCount(project: TestProject, defaultCount: number): number {
+  const config = project.config.browser
+  if (
+    !config.headless
+    || !project.browser!.provider.supportsParallelism
+  ) {
+    return 1
+  }
+
+  return project.config.maxWorkers
+    || project.vitest.config.maxWorkers
+    || defaultCount
+}
+
 export function createBrowserPool(vitest: Vitest): ProcessPool {
   const providers = new Set<BrowserProvider>()
 
@@ -42,7 +65,7 @@ export function createBrowserPool(vitest: Vitest): ProcessPool {
     debug?.('creating pool for project %s', project.name)
 
     const pool: BrowserPool = new BrowserPool(project, {
-      maxWorkers: getThreadsCount(project),
+      maxWorkers: getThreadsCount(project, threadsCount),
     })
     projectPools.set(project, pool)
     vitest.onCancel(() => {
@@ -142,22 +165,6 @@ export function createBrowserPool(vitest: Vitest): ProcessPool {
 
       await runTests()
     }
-  }
-
-  function getThreadsCount(project: TestProject) {
-    const config = project.config.browser
-    if (
-      !config.headless
-      || !project.browser!.provider.supportsParallelism
-    ) {
-      return 1
-    }
-
-    if (project.config.maxWorkers) {
-      return project.config.maxWorkers
-    }
-
-    return threadsCount
   }
 
   return {
